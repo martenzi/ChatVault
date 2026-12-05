@@ -1276,10 +1276,10 @@ def orphans_cmd() -> None:
     console.print(table)
 
 
-@brain_app.command("jot", rich_help_panel="Quick Capture (Inbox)")
-def jot_cmd(
-    text: str = typer.Argument(None, help="Quick, unstructured text — no --why needed. Omit and pass --file instead to jot a file's contents."),
-    file: Path = typer.Option(None, "--file", help="Read the jot's text from this file instead of the command line (the 'drop a file' capture path)."),
+@brain_app.command("capture", rich_help_panel="Quick Capture (Inbox)")
+def capture_cmd(
+    text: str = typer.Argument(None, help="Quick, unstructured text — no --why needed. Omit and pass --file instead to capture a file's contents."),
+    file: Path = typer.Option(None, "--file", help="Read the captured text from this file instead of the command line (the 'drop a file' capture path)."),
 ) -> None:
     """Near-zero-friction capture: lands in the inbox, not the Brain proper — review with `brain
     inbox`, then `accept`/`reject`. Prints one status line."""
@@ -1294,12 +1294,19 @@ def jot_cmd(
                 result = brain_mod.jot(conn, text)
         except brain_mod.BrainError as exc:
             _fail(exc)
-    console.print(f"[green]jotted[/green] — {result['title']}")
+    console.print(f"[green]captured[/green] — {result['title']}")
+
+
+@brain_app.command("jot", hidden=True)
+def jot_cmd(text: str = typer.Argument(None), file: Path = typer.Option(None, "--file")) -> None:
+    """Deprecated alias for `capture`, kept so older notes/scripts keep working."""
+    console.print("[dim]`jot` is now called `capture`; running capture[/dim]", err=True)
+    capture_cmd(text=text, file=file)
 
 
 @brain_app.command("inbox", rich_help_panel="Quick Capture (Inbox)")
 def inbox_cmd() -> None:
-    """Everything captured with `jot`, awaiting `accept`/`reject`.
+    """Everything captured with `capture`, awaiting `accept`/`reject`.
     Exploratory, no arguments — invisible to `list`/`find`/`export` until
     you act on it. Prints a table."""
     with _conn() as (conn, _config):
@@ -1310,7 +1317,7 @@ def inbox_cmd() -> None:
     table = Table(title="brain inbox")
     table.add_column("#", justify="right")
     table.add_column("title")
-    table.add_column("jotted")
+    table.add_column("captured")
     for i, r in enumerate(rows, start=1):
         table.add_row(str(i), r["title"], r["created_at"][:10])
     console.print(table)
