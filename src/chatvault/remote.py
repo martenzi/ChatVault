@@ -432,6 +432,24 @@ def pull_extracted(conn, config: Config, host: str, row, log: HostLog) -> tuple[
 # ───────────────────────────── orchestration ─────────────────────────────
 
 
+def _intake_detail(items: list[object]) -> str:
+    """Summarise intake results without counting uningested files as filed."""
+    actions = [getattr(i, "action", "") for i in items]
+    filed = sum(a in {"moved", "dup_moved", "companion"} for a in actions)
+    empty = sum(a == "excluded_empty" for a in actions)
+    failed = sum(a == "failed" for a in actions)
+    unfiled = len(items) - filed - empty - failed
+    parts = [f"{filed} file(s) filed"]
+    if empty:
+        parts.append(f"{empty} empty extraction artifact(s) excluded")
+    if unfiled:
+        names = sorted(a for a in actions if a not in {"moved", "dup_moved", "companion", "excluded_empty", "failed"})
+        parts.append(f"{unfiled} not filed ({', '.join(names)})")
+    if failed:
+        parts.append(f"{failed} failed")
+    return ", ".join(parts)
+
+
 def pull_host(
     conn: sqlite3.Connection,
     config: Config,
@@ -478,7 +496,7 @@ def pull_host(
                         try:
                             items = ingest_inbox(f"{src}@{host}")
                             bad = [i for i in items if getattr(i, "action", "") == "failed"]
-                            res.detail = f"{len(items)} file(s) filed" + (f", {len(bad)} failed" if bad else "")
+                            res.detail = _intake_detail(items)
                             if bad:
                                 res.state, res.cause, res.fix = REMOTE_ERROR, "ingest of the pulled snapshot failed", _fixes(host, src, "error")
                         except Exception as exc:  # noqa: BLE001

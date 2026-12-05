@@ -440,7 +440,7 @@ def write_status(conn: sqlite3.Connection, raw_dir: Path) -> Path:
 @dataclass
 class IntakeItem:
     path: Path
-    action: str  # moved | would_move | failed | stays | needs_adapter | unclaimed_nonchat | dup_moved
+    action: str  # moved | would_move | failed | stays | needs_adapter | unclaimed_nonchat | dup_moved | excluded_empty | would_exclude_empty
     detail: str = ""
     dest: Path | None = None
 
@@ -473,6 +473,14 @@ def run_intake(conn: sqlite3.Connection, config, *, apply: bool, ingest_fn, subd
 
     scan = inbox / subdir if subdir else inbox
     for p in sorted(x for x in scan.rglob("*") if x.is_file() and x.name not in JUNK_NAMES) if scan.is_dir() else []:
+        if p.stat().st_size == 0:
+            dest = _unique_dest(raw / EXCLUDED / "empty-files" / p.relative_to(inbox))
+            if apply:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(dest))
+            items.append(IntakeItem(p, "excluded_empty" if apply else "would_exclude_empty", "zero-byte file — no conversation data", dest))
+            continue
+
         mod = adapters.detect(p) or adapters.detect_projects(p) or adapters.detect_artifacts(p)
         if mod is None:
             if looks_like_chat(p):

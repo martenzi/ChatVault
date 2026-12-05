@@ -65,6 +65,27 @@ def test_unclaimed_chat_shaped_goes_to_needs_adapter_and_other_stays(vault, conn
     assert items["notes.txt"].action == "unclaimed_nonchat" and other.is_file()
 
 
+def test_zero_byte_inbox_file_is_excluded_without_ingest(vault, conn):
+    inbox_file = vault.raw_dir / intake.INBOX / "cursor@laptop" / "2026-12-05" / "conversations.jsonl"
+    inbox_file.parent.mkdir(parents=True)
+    inbox_file.write_bytes(b"")
+    calls = []
+
+    def ingest_fn(p):
+        calls.append(p)
+        raise AssertionError("zero-byte files must not reach ingest")
+
+    (dry,) = _run(vault, conn, apply=False, ingest_fn=ingest_fn)
+    assert dry.action == "would_exclude_empty" and inbox_file.is_file()
+
+    (item,) = _run(vault, conn, apply=True, ingest_fn=ingest_fn)
+    assert item.action == "excluded_empty"
+    assert not inbox_file.exists()
+    dest = vault.raw_dir / intake.EXCLUDED / "empty-files" / "cursor@laptop" / "2026-12-05" / "conversations.jsonl"
+    assert dest.is_file() and dest.stat().st_size == 0
+    assert calls == []
+
+
 def test_rerun_with_duplicate_file_is_filed_not_reingested(vault, conn):
     _drop(vault)
     _run(vault, conn, apply=True)

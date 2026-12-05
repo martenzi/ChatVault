@@ -50,6 +50,17 @@ with open(out / "sessions.jsonl", "w") as fh:
         fh.write(json.dumps(rec) + "\\n")
 """
 
+FAKE_EMPTY_EXTRACTOR = """#!/usr/bin/env python3
+import argparse
+from pathlib import Path
+ap = argparse.ArgumentParser()
+ap.add_argument("--out-dir", type=Path); ap.add_argument("--host"); ap.add_argument("--src")
+a = ap.parse_args()
+out = a.out_dir / "2026-10-27"; out.mkdir(parents=True)
+(out / "sessions.jsonl").write_bytes(b"")
+print({'sessions': 0})
+"""
+
 
 @pytest.fixture()
 def env(vault: Config, tmp_path, monkeypatch):
@@ -89,11 +100,11 @@ def _extractor(env, name="fake_devin.py") -> Path:
     return p
 
 
-def _register_devin(env, store: str, host: str = "fedora") -> None:
+def _register_devin(env, store: str, host: str = "fedora", extractor: Path | None = None) -> None:
     c = connect(env.vault)
     c.execute(
         "INSERT INTO live_roots (source, live_store, extract_cmd, stage_dir, created_at, host) VALUES ('devin_cli', ?, ?, ?, '2026-01-01', ?)",
-        (json.dumps([store]), str(_extractor(env)), f"raw/00_inbox/devin_cli@{host}", host),
+        (json.dumps([store]), str(extractor or _extractor(env)), f"raw/00_inbox/devin_cli@{host}", host),
     )
     c.commit()
     c.close()
@@ -227,6 +238,23 @@ def test_devin_cli_pull_namespaces_ids_and_shows_host(env):
     assert ids and all(i.startswith("fedora:") for i in ids)
     found = _run("find")
     assert "devin_cli@fedora" in found.output.replace("\n", "")
+
+
+def test_empty_extraction_is_excluded_and_reported_as_zero_filed(env):
+    store = env.home / "sessions.db"
+    store.write_bytes(b"")
+    extractor = env.tmp / "fake_empty_devin.py"
+    extractor.write_text(FAKE_EMPTY_EXTRACTOR)
+    _register_devin(env, str(store), extractor=extractor)
+
+    r = _run("ingest", "--live", "--remote", "--no-embed")
+    assert r.exit_code == 0, r.output
+    out = " ".join(r.output.split())
+    assert "0 file(s) filed" in out
+    assert "1 empty extraction artifact(s) excluded" in out
+    assert not list((env.vault.raw_dir / "00_inbox").glob("devin_cli@fedora/**/*.jsonl"))
+    assert list((env.vault.raw_dir / "30_excluded" / "empty-files").glob("devin_cli@fedora/**/*.jsonl"))
+    assert _count(env, "SELECT COUNT(*) FROM source_files WHERE host='fedora'") == 0
 
 
 def test_export_carries_host(env):
